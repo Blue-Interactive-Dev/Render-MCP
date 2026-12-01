@@ -12,6 +12,7 @@ import (
 	"github.com/render-oss/render-mcp-server/pkg/cfg"
 	"github.com/render-oss/render-mcp-server/pkg/client"
 	"github.com/render-oss/render-mcp-server/pkg/deploy"
+	"github.com/render-oss/render-mcp-server/pkg/gateway"
 	"github.com/render-oss/render-mcp-server/pkg/httpcontext"
 	"github.com/render-oss/render-mcp-server/pkg/keyvalue"
 	"github.com/render-oss/render-mcp-server/pkg/logging"
@@ -29,6 +30,21 @@ func Serve(transport string) *server.MCPServer {
 	mcpServerOpts := []server.ServerOption{}
 	if hooks := logging.NewHooks(); hooks != nil {
 		mcpServerOpts = append(mcpServerOpts, server.WithHooks(hooks))
+	}
+
+	// Blue MCP Gateway sign-in is opt-in via GATEWAY_URL (HTTP transport only).
+	// Unset, nothing below is wired in and the MCP_SECRET gate works as before.
+	var gw *gateway.Auth
+	if transport == "http" {
+		var err error
+		gw, err = newGatewayAuth()
+		if err != nil {
+			log.Fatalf("Gateway configuration: %v", err)
+		}
+		if gw.Enabled {
+			log.Printf("Blue MCP Gateway enabled: slug=%s resource=%s gateway=%s", gw.Slug, gw.ResourceURL, gw.GatewayURL)
+			mcpServerOpts = append(mcpServerOpts, gw.ServerOptions()...)
+		}
 	}
 
 	// Create MCP server
@@ -87,7 +103,7 @@ func Serve(transport string) *server.MCPServer {
 		} else {
 			log.Print("OAuth disabled")
 		}
-		mux := newHTTPMux(streamableServer, oauthCfg, os.Getenv("OPENAI_VERIFICATION_TOKEN"))
+		mux := newHTTPMux(streamableServer, oauthCfg, os.Getenv("OPENAI_VERIFICATION_TOKEN"), gw)
 
 		// Railway injects PORT; fall back to Render's default when unset.
 		addr := ":10000"
@@ -120,7 +136,15 @@ func Serve(transport string) *server.MCPServer {
 // newHTTPMux serves /mcp behind the OAuth middleware plus the RFC 9728 metadata
 // routes. When OAuth is disabled the middleware is identity and metadata 404s,
 // so /mcp is unchanged. openAIToken, when set, serves the OpenAI app challenge.
-func newHTTPMux(mcpHandler http.Handler, oauthCfg oauth.Config, openAIToken string) *http.ServeMux {
+// When gw is non-nil and enabled, Blue MCP Gateway sign-in replaces both the
+// MCP_SECRET gate and Render OAuth (see newGatewayMux).
+func newHTTPMux(mcpHandler http.Handler, oauthCfg oauth.Config, openAIToken string, gw *gateway.Auth) *http.ServeMux {
+	if gw != nil && gw.Enabled {
+		if oauthCfg.Enabled {
+			log.Print("GATEWAY_URL is set: OAUTH_ENABLED is ignored, the Blue MCP Gateway handles sign-in")
+		}
+		return newGatewayMux(mcpHandler, gw)
+	}
 	oauthMiddleware := oauth.Middleware(oauthCfg, oauth.NewIntrospector(
 		oauthCfg.AuthorizationServerURL,
 		oauthCfg.IntrospectionServiceToken,

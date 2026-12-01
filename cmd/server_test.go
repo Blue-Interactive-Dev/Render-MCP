@@ -21,7 +21,7 @@ func recordingHandler() (http.Handler, *bool) {
 
 func TestNewHTTPMux_OAuthDisabledIsPassthrough(t *testing.T) {
 	mcp, called := recordingHandler()
-	mux := newHTTPMux(mcp, oauth.Config{}, "")
+	mux := newHTTPMux(mcp, oauth.Config{}, "", nil)
 
 	// /mcp reaches the MCP handler with no challenge — unchanged from pre-OAuth.
 	rec := httptest.NewRecorder()
@@ -44,7 +44,7 @@ func TestNewHTTPMux_OAuthEnabled(t *testing.T) {
 		APIKeyPassthrough:      true,
 	}
 	mcp, called := recordingHandler()
-	mux := newHTTPMux(mcp, cfg, "")
+	mux := newHTTPMux(mcp, cfg, "", nil)
 
 	// Path-aware RFC 9728 metadata is served.
 	rec := httptest.NewRecorder()
@@ -64,14 +64,14 @@ func TestNewHTTPMux_OpenAIChallenge(t *testing.T) {
 	mcp, _ := recordingHandler()
 
 	// Served only when the token is configured.
-	mux := newHTTPMux(mcp, oauth.Config{}, "verify-token")
+	mux := newHTTPMux(mcp, oauth.Config{}, "verify-token", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/openai-apps-challenge", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "verify-token", rec.Body.String())
 
 	// Absent token: the route is not registered.
-	mux = newHTTPMux(mcp, oauth.Config{}, "")
+	mux = newHTTPMux(mcp, oauth.Config{}, "", nil)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/openai-apps-challenge", nil))
 	require.Equal(t, http.StatusNotFound, rec.Code)

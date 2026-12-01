@@ -5,6 +5,24 @@
 The Render MCP Server is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/introduction)
 server that allows you to interact with your Render resources via LLMs.
 
+## Blue MCP Gateway sign-in
+
+On the Railway HTTP deployment, `/mcp` can require Microsoft sign-in through the Blue MCP Gateway
+(per-person tool levels: read / write / destructive). It is off until `GATEWAY_URL` is set.
+
+| Env var | |
+|---|---|
+| `GATEWAY_URL` | Gateway base URL. Unset = gateway off: the old `MCP_SECRET` gate works exactly as before. |
+| `MCP_PUBLIC_URL` | Required with `GATEWAY_URL`: this server's public MCP URL, `https://render-mcp-production.up.railway.app/mcp`. |
+| `GATEWAY_SLUG` | Optional, default `admin-render`. (`GATEWAY_RESOURCE_NAME` default `Admin Render`.) |
+
+With the gateway on, discovery metadata is served at `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-protected-resource/mcp`, the old `MCP_SECRET` is ignored, `OAUTH_ENABLED` is ignored,
+and the Render API key comes from `RENDER_API_KEY`. Tool levels are in `cmd/gateway.go`.
+
+Rollback: unset `GATEWAY_URL`, or set `LEGACY_TOKEN_WITH_GATEWAY=true` to accept the old secret again
+alongside sign-in.
+
 ## Getting Started
 
 Get started with the MCP server by following the official docs: https://render.com/docs/mcp-server
